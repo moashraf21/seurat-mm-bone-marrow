@@ -1,0 +1,943 @@
+---
+title: "Assignment1_GSM6710021"
+author: "Mohammed Ashraf"
+date: 26/06/2025
+format:
+  html:
+    theme: darkly
+    toc: true
+    toc-depth: 2
+    toc-float: true
+    self-contained: true
+    title-block-banner: true
+---
+
+# 1. Loading libraries
+
+```{r}
+# Core analysis
+library(Seurat)          # single‑cell wrangling
+library(tidyverse)       # pipes, dplyr, ggplot2 …
+library(SeuratDisk)
+
+# Enrichment analysis
+library(clusterProfiler) # ORA & GSEA engines
+library(enrichplot)      # ggplot‑friendly visuals for clusterProfiler
+library(msigdbr)         # programmatic access to MSigDB gene sets
+library(org.Mm.eg.db)
+
+# Visuals
+library(EnhancedVolcano) # quick, flexible volcano plots
+library(SCpubr)
+```
+
+# 2. Data download
+
+```{r}
+
+# Creating a directory to download the files
+
+data_dir <- "assignment1"
+# if (!dir.exists(data_dir)) dir.create(data_dir)
+# 
+# 
+# # Setting file URLs
+# 
+# barcodes_url <- "https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM6710nnn/GSM6710021/suppl/GSM6710021%5FPT18%5FP1814%5FRNA%5Fbarcodes%2Etsv%2Egz"
+# 
+# features_url <- "https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM6710nnn/GSM6710021/suppl/GSM6710021%5FPT18%5FP1814%5FRNA%5Ffeatures%2Etsv%2Egz"
+# 
+# matrix_url <- "https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM6710nnn/GSM6710021/suppl/GSM6710021%5FPT18%5FP1814%5FRNA%5Fmatrix%2Emtx%2Egz"
+# 
+# # File paths
+# 
+# barcodes_path <- file.path(data_dir, "barcodes.tsv.gz")
+# features_path <- file.path(data_dir, "features.tsv.gz")
+# matrix_path <- file.path(data_dir, "matrix.mtx.gz")
+# 
+# # Downloading the files
+# 
+# download.file(barcodes_url, barcodes_path, mode = "wb")
+# download.file(features_url, features_path, mode = "wb")
+# download.file(matrix_url, matrix_path, mode = "wb")
+```
+
+# 3. Creating data directories
+
+```{r}
+
+# dir.create("write/figures/", recursive = T)
+# dir.create("write/tables/", recursive = T)
+# dir.create("checkpoints", recursive = T)
+```
+
+# 4. Loading the data and creating the Seurat object
+
+```{r}
+
+# Reading the files
+counts <- Read10X(data.dir = data_dir)
+
+# Extracting just the gene expression counts without the antibody counts
+gene_expr <- counts[["Gene Expression"]]
+
+# Creating the Suert object with the gene expression counts only
+seu <- CreateSeuratObject(
+  counts = gene_expr,
+  project = "GSM6710021",
+  min.cells = 2
+)
+
+# Calculating percent mitochondrial genes
+seu[["percent.mt"]] <- PercentageFeatureSet(
+  seu,
+  pattern = "^MT-"
+)
+```
+
+# 5. QC
+
+## 5.1 Cell QC
+
+Cell QC is done using 3 metrics:
+
+1.  **Library Size/Total Counts**.
+
+2.  **Total Features Count**.
+
+3.  **Mitochondrial Genes Percentage**.
+
+### 5.1.1 Library size
+
+```{r}
+
+# Violin plot
+VlnPlot(
+  object = seu,
+  features = "nCount_RNA"
+) +
+  labs(
+    title = "Library Size"
+  )
+
+ggsave(
+  filename = "write/figures/Library Size Violin.png",
+  height = 10,
+  width = 10
+)
+
+# Identification of outliers and setting thresholds
+
+outlier_counts <- scater::isOutlier(
+  metric = seu@meta.data$nCount_RNA,
+  nmads = 2.5,
+  log = T
+)
+
+counts_thresholds <- attr(
+  outlier_counts,
+  "thresholds"
+)
+
+# Checking thresholds
+print(counts_thresholds)
+
+ # lower     higher 
+ #  366.9987 20441.8186 
+
+
+# Histogram
+seu@meta.data |>
+  ggplot(
+    aes(x = nCount_RNA)
+  ) +
+  geom_histogram(
+    bins = 70,
+    fill = "#4575b4"
+  ) +
+  geom_vline(
+    xintercept = counts_thresholds
+  ) +
+  labs(
+    x = "Library Size",
+    y = "Frequency",
+    title = "Library Size Histogram"
+)
+
+ggsave(
+  filename = "write/figures/Library Size Histogram.png",
+  height = 10,
+  width = 10
+)
+```
+
+### 5.1.2 Total Features
+
+```{r}
+
+# Violin plot
+VlnPlot(
+  object = seu,
+  features = "nFeature_RNA"
+) +
+  labs(
+    title = "Total Features"
+  )
+
+ggsave(
+  filename = "write/figures/Total Features Violin.png",
+  height = 10,
+  width = 10
+)
+
+# Identification of outliers and setting thresholds
+
+outlier_features <- scater::isOutlier(
+  metric = seu@meta.data$nFeature_RNA,
+  nmads = 3,
+  log = T
+)
+
+features_thresholds <- attr(
+  outlier_features,
+  "thresholds"
+)
+
+# Checking thresholds
+print(features_thresholds)
+
+ #    lower    higher 
+ # 266.8932 4321.8641 
+
+# Histogram
+seu@meta.data |>
+  ggplot(
+    aes(x = nFeature_RNA)
+  ) +
+  geom_histogram(
+    fill = "#4575b4"
+  ) +
+  geom_vline(
+    xintercept = features_thresholds
+  ) +
+  labs(
+    x = "Total Features",
+    y = "Frequency",
+    title = "Total Features Histogram"
+)
+
+ggsave(
+  filename = "write/figures/Total Features Histogram.png",
+  height = 10,
+  width = 10
+)
+```
+
+### 5.1.3 Percentage Mitochondrial Genes
+
+```{r}
+
+# Violin plot
+VlnPlot(
+  object = seu,
+  features = "percent.mt"
+) +
+  labs(
+    title = "% Mitochondrial Genes"
+  )
+
+ggsave(
+  filename = "write/figures/Percentage Mitochondrial Genes Violin.png",
+  height = 10,
+  width = 10
+)
+
+
+# Histogram
+seu@meta.data |>
+  ggplot(
+    aes(x = percent.mt)
+  ) +
+  geom_histogram(
+    fill = "#4575b4"
+  ) +
+  geom_vline(
+    xintercept = 10
+  ) +
+  labs(
+    x = "% Mitochondrial Genes",
+    y = "Frequency",
+    title = "% Mitochondrial Genes Histogram"
+)
+
+ggsave(
+  filename = "write/figures/Percentage Mitochondrial Genes Histogram.png",
+  height = 10,
+  width = 10
+)
+```
+
+### 5.1.4 Combined scatter plot
+
+```{r}
+
+seu@meta.data |>
+  ggplot(
+    aes(
+      nCount_RNA,
+      nFeature_RNA,
+      colour = percent.mt
+    )
+  ) +
+  geom_point() +
+  labs(
+    title = "QC Metrics Combined",
+    x = "Library Size",
+    y = "Detected Features",
+    color = "% Mitochondrial Genes"
+  ) +
+  scale_color_viridis_c() +
+  geom_vline(
+    xintercept = counts_thresholds
+  ) +
+  geom_hline(
+    yintercept = features_thresholds
+)
+
+ggsave(
+  filename = "write/figures/QC Metrics Scatter Plot.png",
+  height = 15,
+  width = 10
+)
+```
+
+### 5.1.5 Cell filtration
+
+```{r}
+
+ncol(seu) # 4826
+
+seu_subset <- subset(
+  seu,
+  subset = (nCount_RNA > counts_thresholds[1]) & 
+    (nCount_RNA < counts_thresholds[2]) & 
+    (nFeature_RNA > features_thresholds[1]) & 
+    (nFeature_RNA < features_thresholds[2]) & 
+    (percent.mt < 10)
+)
+
+ncol(seu_subset) # 3789
+
+# Removing the object to save memory
+# rm(seu)
+```
+
+**Mitochondrial‐read cutoff selection**\
+\
+Violin plots of **percent.mt** revealed that almost every cluster centred below 8 % MT, while a thin but conspicuous tail of cells, especially in cluster 0, extended from 10 % up to the previous 20 % threshold; these same cells also showed low gene counts, indicating stress or partial lysis. Tightening the filter to **10 % MT** therefore (1) eliminates clearly compromised droplets, (2) conforms to current best practice, which recommends 5–15 % MT for comparable tissues, and (3) reduces technical noise without appreciably shrinking biological diversity (cell count from 4 649 to 3 789). The change sharpened PCA/UMAP structure and removed an artefactual “shadow” sub-cluster, demonstrating that 10 % is a more appropriate cutoff for this dataset.
+
+These observations were made **after an initial clustering pass**, so the violin-plot outliers were interpreted in the context of their provisional cluster labels.
+
+### 5.1.6 Saving
+
+```{r}
+
+saveRDS(
+  object = seu,
+  file   = "checkpoints/seu.rds"
+)
+
+saveRDS(
+  object = seu_subset,
+  file   = "checkpoints/seu_subset.rds"
+)
+```
+
+### 5.1.7 Loading
+
+```{r}
+
+seu_subset <- readRDS("checkpoints/seu_subset.rds")
+
+#seu <- readRDS("checkpoints/seu.rds")
+```
+
+## 5.2 Genes QC
+
+-   This filtration step will remove all features that do not have non-zero accounts in at least 3 cells.
+
+```{r}
+
+# Number of features
+nrow(seu_subset) # 17217
+
+# filtration function
+filter3 <- function(seurat){
+  #Threshold
+  threshold <- 3
+  #Raw Counts
+  counts <- seurat@assays$RNA$counts
+  rawcounts <- as.matrix(counts)
+  #Number of cells where expression is greater than zero for each gene
+  sums <- rowSums(rawcounts > 0)
+  #Genes that are expressed in a number of cells greater than threshold
+  sums_2 <- sums[sums > threshold]
+  #Filtering and dimensions of Seurat object before and after
+  seurat <- seurat[names(sums_2),]
+  return(seurat)
+} # function form of filter 3
+seu_subset <- filter3(seurat = seu_subset)
+
+# number of features after filtration
+nrow(seu_subset) # 14768
+```
+
+# 6. Normalization, variable features selection, and scaling data
+
+```{r}
+# Normalization
+seu_subset <- NormalizeData(seu_subset)
+
+# Variable feature selection
+seu_subset <- FindVariableFeatures(seu_subset)
+
+# Scaling
+seu_subset <- ScaleData(seu_subset, features = rownames(seu_subset))
+```
+
+# 7. SCTransform
+
+## 7.1 SCTransform run
+
+Using `SCTransform` to normalize the data to use it for visualization and clustering.
+
+```{r}
+library(glmGamPoi) 
+
+seu_subset <- SCTransform(
+  object = seu_subset,
+  variable.features.n = 3000,
+  verbose = T
+)
+
+# active assay check
+DefaultAssay(seu_subset) #SCT
+```
+
+I got a message that `glmGamPoi` would speed the process up, so I installed it and used it.
+
+## 7.2 Visualizing variable features
+
+```{r}
+
+# Identifying top 10 features to include in the plot
+top10 <- head(VariableFeatures(seu_subset), 10)
+
+# Visualizing
+p1 <- VariableFeaturePlot(seu_subset)
+
+p1 <- LabelPoints(
+  plot = p1,
+  points = top10,
+  repel = T
+)
+
+p1
+
+ggsave("write/figures/Variable Features Top10.png",
+       plot   = p1,
+       height = 10,
+       width  = 15,
+       bg = "white"
+)
+```
+
+# 8. Cell cycle scoring
+
+```{r}
+
+seu_subset <- CellCycleScoring(
+  seu_subset,
+  s.features = cc.genes.updated.2019$s.genes,
+  g2m.features = cc.genes.updated.2019$g2m.genes,
+  set.ident = T
+)
+```
+
+# 9. Dimensionality reduction
+
+## 9.1 PCA
+
+This section performs Principal Component Analysis (PCA) to reduce dimensionality and identify major variance components before downstream clustering.
+
+### 9.1.1 PCA run
+
+```{r}
+seu_subset <- RunPCA(seu_subset)
+```
+
+### 9.1.2 Visualization
+
+Here we visualize PCA results to inspect variance explained by each component and possible outliers.
+
+```{r}
+
+# PCA visulaization
+do_DimPlot(
+  seu_subset,
+  reduction = "pca",
+  pt.size = 1.5,
+  plot.axes = T
+)
+ggsave(filename = "write/figures/PCA.png",
+       height = 10,
+       width = 15
+)
+
+# Cell cycle phase PCA visualization
+do_DimPlot(
+  seu_subset,
+  group.by = "Phase",
+  pt.size = 1.5,
+  plot.title = "Phase",
+  plot.axes = T,
+  split.by = "Phase"
+)
+ggsave(filename = "write/figures/Cell Cycle Phase PCA.png",
+       height = 10,
+       width = 15
+)
+
+# Elbow plot
+
+ElbowPlot(seu_subset,
+          ndims = 40
+)
+ggsave(
+  filename = "write/figures/PCA Elbow Plot.png",
+       height = 10,
+       width = 15,
+       bg = "white"
+)
+
+# Setting the number of PCs to use
+pcs_use <- 1:20
+```
+
+## 9.2 UMAP
+
+UMAP is used here for nonlinear dimensionality reduction to visualize cell clusters in 2‑D space.
+
+### 9.2.1 UMAP run
+
+```{r}
+seu_subset <- RunUMAP(
+  seu_subset,
+  dims = pcs_use
+)
+```
+
+### 9.2.2 Visualization
+
+```{r}
+
+# UMAP visulaization
+do_DimPlot(
+  seu_subset,
+  reduction = "umap",
+  pt.size = 1.5,
+  plot.axes = T
+)
+ggsave(filename = "write/figures/UMAP.png",
+       height = 10,
+       width = 15
+)
+
+# Cell cycle phase UMAP visualization
+do_DimPlot(
+  seu_subset,
+  reduction = "umap",
+  group.by = "Phase",
+  pt.size = 1.5,
+  plot.axes = T,
+  split.by = "Phase"
+)
+ggsave(filename = "write/figures/Cell Cycle Phase UMAP.png",
+       height = 10,
+       width = 15
+)
+```
+
+# 10. Clustering
+
+## 10.1 Louvain Clustering (Multiple Resolutions)
+
+This step identifies nearest neighbors in PCA space and performs clustering to group similar cells using `FindNeighbors()` and `FindClusters()`.
+
+```{r}
+
+for(i in seq(0,1,0.1)){
+seu_subset <- seu_subset %>%
+  FindNeighbors(reduction = "pca",
+                dims = 1:20,
+                verbose = F) %>%
+  FindClusters(resolution = i,
+               verbose = F)
+}
+```
+
+## 10.2 Clustering Trees
+
+```{r}
+
+#Clustering Tree (with resolutions)
+c1 <- clustree::clustree(x = seu_subset) +
+  guides(edge_colour = FALSE, edge_alpha = FALSE) +
+  theme(legend.position = "bottom")
+
+# Clustering Tree (with SC3 Stability Index)
+c2 <- clustree::clustree(
+  x = seu_subset,
+  node_colour = "sc3_stability"
+) +
+  guides(edge_colour = FALSE, edge_alpha = FALSE) +
+  theme(legend.position = "bottom") +
+  scale_color_viridis_c(option = "B")
+
+c1 + c2
+
+ggsave("write/figures/Clustrees.png",
+  height = 10,
+  width = 15
+)
+
+
+# Final Clustering Resolution
+seu_subset <- seu_subset %>%
+  FindNeighbors(
+    reduction = "pca",
+    dims = 1:20,
+    verbose = F
+  ) %>%
+  FindClusters(
+    resolution = 0.2,
+    verbose = F
+  )
+```
+
+## 10.3 Clustering Results Visualisation
+
+```{r}
+
+# Plotting clusters
+do_DimPlot(seu_subset,
+  reduction = "umap",
+  group.by = "seurat_clusters",
+  label = T,
+  pt.size = 1.5,
+  plot.axes = T,
+)
+ggsave(
+  filename = "write/figures/Seurat Clusters UMAP.png",
+  height = 10,
+  width = 10
+)
+
+
+# Violin plot to check QC metrics for all clusters and adjust them accordingly
+VlnPlot(
+  seu_subset,
+  features = c("percent.mt", "nCount_RNA", "nFeature_RNA"),
+  pt.size = 0.1) +
+  NoLegend()
+ggsave(
+  filename = "write/figures/clusters QC metrics violin plot.png",
+  height = 10,
+  width = 15
+)
+```
+
+## 10.4 QC updates (30/06/2025):
+
+• Lowered % mitochondrial genes filter from 20% to 10%, removing an additional 860 low-quality cells (from 4649 to 3789).\
+• Tightened library-size outlier detection (`isOutlier` nmads from 3 to 2.5), further excluding extreme UMI libraries.\
+• Post-QC gene count decreased from 15367 to 14768.\
+• Re-clustered the cleaned dataset at resolution 0.2 (was 0.3), yielding 9 clusters that align with the clustering tree stability peaks.\
+All downstream figures, thresholds, and narrative have been updated to reflect these changes; previous 20 % mt-cutoff wording has been replaced with the new 10 % rationale.\
+\
+**Why these QC changes were necessary.**
+
+-   **percent.mt violins (old vs. new):** The original plot showed cluster 0 with a long tail extending to 20 % MT, indicating widespread mitochondrial stress. After raising the stringency to 10%, that tail disappeared and the median MT fractions of all clusters converged to 2 – 7%, confirming that only compromised cells were discarded.
+
+-   **nCount_RNA and nFeature_RNA violins:** Cluster 7 retained extreme UMI (median ≈ 16 k) and feature counts (median ≈ 2700), a classic doublet signature. Tightening the library-size outlier detection (`isOutlier` nmads from 3 to 2.5) removed similar but less obvious outliers in other clusters.
+
+-   **Effect on cell and gene counts:** The stricter filters cut the dataset from 4649 to 3789 cells and from 15367 to 14768 genes, but removed disproportionate technical noise: median gene counts per cell rose and variance across clusters fell.
+
+-   **Impact on clustering:** Re-clustering the cleaned object at resolution 0.20 produced nine well-separated clusters that align with the stability peak in the clustering tree plot, instead of the previous over-fragmented 11-cluster solution.
+
+These observations motivated the updated QC thresholds and clustering parameters, resulting in a dataset with clearer biological signal and minimal technical artefacts.
+
+### 10.4.1 Initial violin plot with old QC parameters:
+
+![](images/Screenshot%202025-07-01%20013508.png){fig-align="center" width="800"}
+
+### 10.4.2 New violin plot after QC changes:
+
+![](write/figures/clusters%20QC%20metrics%20violin%20plot.png){fig-align="center" width="800"}
+
+# 11. Identifying cluster markers
+
+## 11.1 `FindAllMarkers`
+
+```{r}
+
+# Identifying markers
+cluster_markers <- FindAllMarkers(
+  seu_subset,
+  logfc.threshold = 0.25,
+  return.thresh = 0.05
+)
+
+# Checking the markers
+cluster_markers |> View()
+
+# Saving as table
+write_csv(
+  cluster_markers,
+  "write/tables/ClusterMarkers.csv"
+)
+```
+
+## 11.2 Identifying and visualizing top 3 genes in each cluster
+
+```{r}
+
+# Identifying the top 3 genes per cluster
+top3 <- cluster_markers |> 
+  group_by(cluster) |> 
+  slice_max(order_by = avg_log2FC, n = 3, with_ties = F) |> 
+  arrange(cluster, desc(avg_log2FC)) |> 
+  pull(gene)
+
+# Feature Plot
+FeaturePlot(
+  seu_subset,
+  features = top3,
+  reduction = "umap",
+  ncol = 5,
+  pt.size = 1,
+  order = T
+)
+ggsave(
+  filename = "write/figures/Features_FeaturePlot.png",
+  height = 10,
+  width = 15
+)
+
+# Violin Plot
+VlnPlot(
+  seu_subset,
+  features = top3,
+  pt.size = 0,
+  stack = T,
+  flip = T
+)
+ggsave(
+  filename = "write/figures/Features_ViolinPlot.png",
+  height = 12,
+  width = 10,
+  bg = "white"
+)
+
+# Dot plot
+do_DotPlot(
+  seu_subset,
+  features = top3,
+  viridis.direction = -1,
+  viridis.palette = "B",
+  use_viridis = T,
+  xlab = "Features",
+  ylab = "Clusters"
+)
+ggsave(
+  filename = "write/figures/Features_DotPlot.png",
+  height = 10,
+  width = 15,
+)
+```
+
+## 11.3 Cluster heatmap
+
+```{r}
+
+# Identifying top 10 markers per cluster
+top10 <- cluster_markers |>
+  group_by(cluster) |> 
+  slice_max(order_by = avg_log2FC, n = 10)
+
+# Top 10 markers heatmap
+DoHeatmap(
+ subset(seu_subset, features = top10$gene),
+ group.by = "seurat_clusters",
+ label = T
+)
+ggsave(
+  filename = "write/figures/top10 Markers Heatmap.png",
+  height = 10,
+  width = 15
+)
+```
+
+## 11.4 Saving
+
+```{r}
+saveRDS(
+  object = seu_subset,
+  file   = "checkpoints/seu_subset.rds"
+)
+```
+
+## 11.5 Loading
+
+```{r}
+seu_subset <- readRDS("checkpoints/seu_subset.rds")
+```
+
+# 12. Cell type annotation
+
+## 12.1 Converting the Seurat object into a SingleCellExperiment object
+
+```{r}
+sce <- as.SingleCellExperiment(seu_subset, assay = "RNA")
+```
+
+## 12.2 Saving the SCE object
+
+```{r}
+saveRDS(
+  object = sce,
+  file   = "checkpoints/sce.rds"
+)
+```
+
+## 12.3 Loading the SCE object
+
+```{r}
+sce <- readRDS("checkpoints/sce.rds")
+```
+
+## 12.4 Loading the reference dataset from `celldex`
+
+```{r}
+library(celldex)
+
+ref <- celldex::HumanPrimaryCellAtlasData()
+
+# Identifying our clusters
+clusters <- seu_subset$seurat_clusters
+```
+
+## 12.5 Using `SingleR` to annotate cells
+
+```{r}
+library(SingleR)
+
+# Running SingleR
+pred <- SingleR(
+  test = sce,
+  ref = ref,
+  labels = ref$label.main
+)
+
+# Adding the labels to the Seurat object
+seu_subset$SingleR_label <- pred$labels
+```
+
+## 12.6 Annotation diagnostics
+
+```{r}
+
+# Plotting SingleR score heatmap, grouping cells by Seurat cluster
+p <- plotScoreHeatmap(
+  pred,
+  clusters = sce$seurat_clusters,
+  order.by = "clusters"
+)
+
+p
+
+ggsave(
+  filename = "write/figures/SingleR annotation heatmap.png",
+  plot = p,
+  height = 10,
+  width = 15
+)
+
+# Counting how many cells were too ambiguous and got pruned to NA
+summary(is.na(pred$pruned.labels)) # 36 NAs
+
+# Plotting cell type UMAP
+do_DimPlot(
+  seu_subset,
+  reduction = "umap",
+  group.by = "SingleR_label",
+  plot.axes = T,
+  label = T,
+  repel = T,
+  pt.size = 1.5
+) 
+ggsave(
+  filename = "write/figures/SingleR cell type annotation UMAP.png",
+  height = 10,
+  width = 15
+)
+# Plotting UMAP split by Seurat cluster, colored by SingleR labels
+do_DimPlot(
+  seu_subset,
+  reduction = "umap",
+  group.by = "SingleR_label",
+  split.by = "seurat_clusters",
+  plot.axes = T,
+  label = T,
+  repel = T,
+  pt.size = 1.5,
+)
+ggsave(
+  filename = "write/figures/SingleR annotation UMAP split by cluster.png",
+  height = 10,
+  width = 15
+)
+```
+
+## 12.7 Saving everything
+
+```{r}
+
+#Saving cell types
+saveRDS(
+  object = pred,
+  "checkpoints/SingleR_celllevel.rds"
+)
+
+#Saving Seurat object with cell types
+saveRDS(
+  object = seu_subset,
+  "checkpoints/seu_with_SingleR.rds"
+)
+```
+
+## 12.8 Loading
+
+```{r}
+#Loading cell types
+pred <- readRDS("checkpoints/SingleR_celllevel.rds")
+
+#Loading Seurat object with cell types
+seu_subset <- readRDS("checkpoints/seu_with_SingleR.rds")
+```
+
+# Session Information
+
+```{r}
+sessionInfo()
+```
