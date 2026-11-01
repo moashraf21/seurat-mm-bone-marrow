@@ -1,6 +1,6 @@
 ---
 title: "Assignment1_GSM6710021"
-author: "Mohammed Ashraf"
+author: "Mohammed Refaey"
 date: 26/06/2025
 format:
   html:
@@ -18,17 +18,9 @@ format:
 # Core analysis
 library(Seurat)          # single‑cell wrangling
 library(tidyverse)       # pipes, dplyr, ggplot2 …
-library(SeuratDisk)
 
-# Enrichment analysis
-library(clusterProfiler) # ORA & GSEA engines
-library(enrichplot)      # ggplot‑friendly visuals for clusterProfiler
-library(msigdbr)         # programmatic access to MSigDB gene sets
-library(org.Mm.eg.db)
 
-# Visuals
-library(EnhancedVolcano) # quick, flexible volcano plots
-library(SCpubr)
+library(SCpubr)       # publication-style Seurat plots
 ```
 
 # 2. Data download
@@ -66,9 +58,9 @@ data_dir <- "assignment1"
 
 ```{r}
 
-# dir.create("write/figures/", recursive = T)
-# dir.create("write/tables/", recursive = T)
-# dir.create("checkpoints", recursive = T)
+dir.create("write/figures/", recursive = T, showWarnings = F)
+dir.create("write/tables/", recursive = T, showWarnings = F)
+dir.create("checkpoints", recursive = T, showWarnings = F)
 ```
 
 # 4. Loading the data and creating the Seurat object
@@ -677,11 +669,7 @@ All downstream figures, thresholds, and narrative have been updated to reflect t
 
 These observations motivated the updated QC thresholds and clustering parameters, resulting in a dataset with clearer biological signal and minimal technical artefacts.
 
-### 10.4.1 Initial violin plot with old QC parameters:
-
-![](images/Screenshot%202025-07-01%20013508.png){fig-align="center" width="800"}
-
-### 10.4.2 New violin plot after QC changes:
+### 10.4.1 Violin plot after QC changes:
 
 ![](write/figures/clusters%20QC%20metrics%20violin%20plot.png){fig-align="center" width="800"}
 
